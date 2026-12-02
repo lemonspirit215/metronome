@@ -1,0 +1,21 @@
+{
+  "title": "Sample Song",
+  "countIn": 4,
+  "sections": [
+    {
+      "measure": 1,
+      "bpm": 120,
+      "timeSignature": "4/4"
+    },
+    {
+      "measure": 17,
+      "bpm": 140,
+      "timeSignature": "4/4"
+    },
+    {
+      "measure": 33,
+      "bpm": 140,
+      "timeSignature": "3/4"
+    }
+  ]
+}
