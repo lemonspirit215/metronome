@@ -1,0 +1,94 @@
+{
+  "songs": [
+    {
+      "id": "song-001",
+      "title": "Fly Me To The Moon",
+      "countIn": 4,
+      "endMeasure": 64,
+      "events": [
+        {
+          "measure": 1,
+          "section": "Intro",
+          "bpm": 120,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 17,
+          "section": "A",
+          "bpm": 120,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 33,
+          "section": "Solo",
+          "bpm": 140,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 49,
+          "section": "Shout",
+          "bpm": 160,
+          "timeSignature": "4/4"
+        }
+      ]
+    },
+    {
+      "id": "song-002",
+      "title": "Sing Sing Sing",
+      "countIn": 4,
+      "endMeasure": 80,
+      "events": [
+        {
+          "measure": 1,
+          "section": "Drums Intro",
+          "bpm": 180,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 9,
+          "section": "Theme A",
+          "bpm": 184,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 25,
+          "section": "Clarinet Solo",
+          "bpm": 188,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 49,
+          "section": "Trumpet",
+          "bpm": 192,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 65,
+          "section": "Ending",
+          "bpm": 196,
+          "timeSignature": "4/4"
+        }
+      ]
+    },
+    {
+      "id": "song-003",
+      "title": "Autumn Leaves",
+      "countIn": 4,
+      "endMeasure": 48,
+      "events": [
+        {
+          "measure": 1,
+          "section": "Rubato -> In Tempo",
+          "bpm": 132,
+          "timeSignature": "4/4"
+        },
+        {
+          "measure": 33,
+          "section": "Bridge",
+          "bpm": 136,
+          "timeSignature": "4/4"
+        }
+      ]
+    }
+  ]
+}

@@ -1,19 +1,24 @@
 {
+  "id": "sample-001",
   "title": "Sample Song",
   "countIn": 4,
-  "sections": [
+  "endMeasure": 48,
+  "events": [
     {
       "measure": 1,
+      "section": "Intro",
       "bpm": 120,
       "timeSignature": "4/4"
     },
     {
       "measure": 17,
+      "section": "A",
       "bpm": 140,
       "timeSignature": "4/4"
     },
     {
       "measure": 33,
+      "section": "B",
       "bpm": 140,
       "timeSignature": "3/4"
     }

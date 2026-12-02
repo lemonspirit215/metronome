@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>Live Metronome</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="app-brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>Live Metronome</h1>
+      </div>
+      <nav class="mode-nav" aria-label="モード切替">
+        <button type="button" class="nav-tab is-active" data-screen="normal">通常モード</button>
+        <button type="button" class="nav-tab" data-screen="song-list">曲リスト</button>
+      </nav>
+    </header>
+
+    <main class="app-main">
+      <!-- 1. 通常メトロノーム画面 -->
+      <section id="screen-normal" class="screen is-active" aria-label="通常メトロノーム">
+        <div id="normal-hero-card" class="card hero-card">
+          <div id="normal-status-badge" class="status-badge">READY</div>
+
+          <div class="bpm-display-wrap">
+            <div id="normal-bpm-value" class="big-number">120</div>
+            <div id="normal-hero-unit" class="big-unit">BPM</div>
+          </div>
+
+          <div class="bpm-adjust-row">
+            <button type="button" class="btn btn-secondary btn-sm" data-bpm-delta="-5">-5</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bpm-delta="-1">-1</button>
+            <input
+              id="normal-bpm-slider"
+              class="bpm-slider"
+              type="range"
+              min="30"
+              max="260"
+              value="120"
+              aria-label="BPMスライダー"
+            >
+            <button type="button" class="btn btn-secondary btn-sm" data-bpm-delta="1">+1</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bpm-delta="5">+5</button>
+          </div>
+
+          <div class="beat-panel">
+            <div id="normal-beat-dots" class="beat-dots" aria-hidden="true"></div>
+            <div id="normal-beat-text" class="beat-text">1 / 4</div>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="setting-row">
+            <label for="normal-time-signature">拍子</label>
+            <select id="normal-time-signature">
+              <option value="2/4">2/4</option>
+              <option value="3/4">3/4</option>
+              <option value="4/4" selected>4/4</option>
+              <option value="5/4">5/4</option>
+              <option value="6/8">6/8</option>
+              <option value="7/8">7/8</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <label for="normal-count-in">Count In</label>
+            <select id="normal-count-in">
+              <option value="0">0拍（なし）</option>
+              <option value="2">2拍</option>
+              <option value="3">3拍</option>
+              <option value="4" selected>4拍</option>
+              <option value="6">6拍</option>
+              <option value="8">8拍</option>
+              <option value="16">16拍</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <label for="normal-sound">音色</label>
+            <select id="normal-sound">
+              <option value="click">Click</option>
+              <option value="woodblock" selected>Wood Block</option>
+              <option value="cowbell">Cowbell</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <label for="normal-countin-sound">カウントイン音</label>
+            <select id="normal-countin-sound">
+              <option value="stick" selected>ドラムスティック（iReal風）</option>
+              <option value="hihat">ハイハット</option>
+              <option value="beep">高音ビープ</option>
+              <option value="same">メイン音色と同じ</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="transport-bar">
+          <button type="button" id="normal-start-btn" class="btn btn-primary btn-lg">Start</button>
+          <button type="button" id="normal-pause-btn" class="btn btn-secondary btn-lg" disabled>一時停止</button>
+          <button type="button" id="normal-stop-btn" class="btn btn-danger btn-lg" disabled>Stop</button>
+        </div>
+      </section>
+
+      <!-- 2. 曲一覧画面 -->
+      <section id="screen-song-list" class="screen" aria-label="曲一覧">
+        <div class="list-toolbar">
+          <button type="button" id="add-song-btn" class="btn btn-primary">+ 曲を追加</button>
+          <div class="list-toolbar-actions">
+            <button type="button" id="import-json-btn" class="btn btn-ghost btn-sm">JSON読込</button>
+            <button type="button" id="export-setlist-btn" class="btn btn-ghost btn-sm">JSON書出</button>
+            <input type="file" id="import-json-input" accept=".json,application/json" hidden>
+          </div>
+        </div>
+
+        <div id="song-list-feedback" class="feedback-banner" hidden></div>
+
+        <div id="song-list-container" class="song-list"></div>
+      </section>
+
+      <!-- 3. 曲モード再生画面 -->
+      <section id="screen-player-song" class="screen" aria-label="曲モード再生">
+        <div class="sub-header">
+          <button type="button" id="song-back-btn" class="btn btn-ghost btn-sm">← 曲リスト</button>
+          <h2 id="song-player-title" class="sub-header-title">Fly Me To The Moon</h2>
+          <button type="button" id="song-player-edit-btn" class="btn btn-ghost btn-sm">編集</button>
+        </div>
+
+        <div id="song-hero-card" class="card hero-card">
+          <div id="song-status-badge" class="status-badge">READY</div>
+
+          <div class="measure-display-wrap">
+            <div id="song-measure-value" class="big-number">1</div>
+            <div class="measure-sub">
+              <span id="song-measure-unit" class="big-unit">小節</span>
+              <span id="song-end-measure-label" class="muted-label">/ 64</span>
+            </div>
+          </div>
+
+          <div class="beat-panel">
+            <div id="song-beat-dots" class="beat-dots" aria-hidden="true"></div>
+            <div id="song-beat-text" class="beat-text">1 / 4</div>
+          </div>
+
+          <div class="current-meta-grid">
+            <div class="meta-pill">
+              <span class="meta-label">BPM</span>
+              <strong id="song-current-bpm">120</strong>
+            </div>
+            <div class="meta-pill">
+              <span class="meta-label">拍子</span>
+              <strong id="song-current-ts">4/4</strong>
+            </div>
+            <div class="meta-pill">
+              <span class="meta-label">セクション</span>
+              <strong id="song-current-section">Intro</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="card next-change-card">
+          <div class="card-section-title">次の変更</div>
+          <div id="song-next-change-body" class="next-change-body">
+            <div class="next-change-main">
+              <span id="next-change-measure">33小節</span>
+              <span id="next-change-bpm">140 BPM</span>
+              <span id="next-change-ts">4/4</span>
+              <span id="next-change-section" class="section-tag">Solo</span>
+            </div>
+            <div id="next-change-remaining" class="next-change-remaining">あと16小節</div>
+          </div>
+        </div>
+
+        <div class="card controls-card">
+          <div class="step-controls">
+            <button type="button" id="song-prev-measure-btn" class="btn btn-secondary">-1</button>
+            <button type="button" id="song-pause-btn" class="btn btn-secondary" disabled>一時停止</button>
+            <button type="button" id="song-stop-btn" class="btn btn-danger">Stop</button>
+            <button type="button" id="song-next-measure-btn" class="btn btn-secondary">+1</button>
+          </div>
+
+          <div class="jump-row">
+            <label for="song-jump-input" class="jump-label">再開小節</label>
+            <input id="song-jump-input" type="number" min="1" value="1" class="jump-input">
+            <button type="button" id="song-jump-btn" class="btn btn-secondary btn-sm">小節へ移動</button>
+          </div>
+
+          <div id="song-section-chips" class="section-chips" aria-label="セクション一覧"></div>
+
+          <div class="setting-row compact-setting">
+            <label for="song-sound">音色</label>
+            <select id="song-sound">
+              <option value="click">Click</option>
+              <option value="woodblock" selected>Wood Block</option>
+              <option value="cowbell">Cowbell</option>
+            </select>
+          </div>
+
+          <div class="setting-row compact-setting">
+            <label for="song-countin-sound">カウントイン音</label>
+            <select id="song-countin-sound">
+              <option value="stick" selected>ドラムスティック（iReal風）</option>
+              <option value="hihat">ハイハット</option>
+              <option value="beep">高音ビープ</option>
+              <option value="same">メイン音色と同じ</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="transport-bar single-primary">
+          <button type="button" id="song-start-btn" class="btn btn-primary btn-lg">Start</button>
+        </div>
+      </section>
+
+      <!-- 4. 曲編集画面 -->
+      <section id="screen-song-edit" class="screen" aria-label="曲編集">
+        <div class="sub-header">
+          <button type="button" id="edit-cancel-btn" class="btn btn-ghost btn-sm">← 戻る</button>
+          <h2 id="edit-screen-title" class="sub-header-title">曲編集</h2>
+          <span class="sub-header-spacer"></span>
+        </div>
+
+        <form id="song-edit-form" class="edit-form" novalidate>
+          <div class="card settings-card">
+            <div class="form-field">
+              <label for="edit-song-title">曲名</label>
+              <input id="edit-song-title" type="text" placeholder="例: Fly Me To The Moon" required>
+            </div>
+
+            <div class="form-row-two">
+              <div class="form-field">
+                <label for="edit-song-countin">Count In（拍数）</label>
+                <input id="edit-song-countin" type="number" min="0" max="32" value="4" required>
+              </div>
+              <div class="form-field">
+                <label for="edit-song-end">終了小節</label>
+                <input id="edit-song-end" type="number" min="1" max="999" value="64" required>
+              </div>
+            </div>
+          </div>
+
+          <div class="card events-card">
+            <div class="events-header">
+              <span class="card-section-title">曲構成イベント</span>
+              <button type="button" id="add-event-btn" class="btn btn-secondary btn-sm">+ イベント追加</button>
+            </div>
+
+            <div class="events-columns-head" aria-hidden="true">
+              <span>小節</span>
+              <span>BPM</span>
+              <span>拍子</span>
+              <span>セクション</span>
+              <span></span>
+            </div>
+
+            <div id="edit-events-list" class="events-list"></div>
+          </div>
+
+          <div id="edit-form-error" class="form-error" hidden></div>
+
+          <div class="transport-bar">
+            <button type="button" id="edit-cancel-bottom-btn" class="btn btn-secondary btn-lg">キャンセル</button>
+            <button type="submit" class="btn btn-primary btn-lg">保存</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
