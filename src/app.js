@@ -514,7 +514,7 @@
     activeScreen: 'normal',
     normalSettings: { ...DEFAULT_NORMAL_SETTINGS },
     normalPlayer: {
-      status: 'ready', // ready | countin | playing | paused
+      status: 'ready', // ready | countin | playing
       measure: 1,
       beat: 1,
       countInBeat: 0,
@@ -523,7 +523,7 @@
     songs: [],
     selectedSongId: null,
     songPlayer: {
-      status: 'ready', // ready | countin | playing | paused | completed
+      status: 'ready', // ready | countin | playing | completed
       resumeMeasure: 1,
       currentMeasure: 1,
       currentBeat: 1,
@@ -597,7 +597,6 @@
     normalCountInSound: document.getElementById('normal-countin-sound'),
     normalAccentBtn: document.getElementById('normal-accent-btn'),
     normalStartBtn: document.getElementById('normal-start-btn'),
-    normalPauseBtn: document.getElementById('normal-pause-btn'),
     normalStopBtn: document.getElementById('normal-stop-btn'),
 
     // Song list
@@ -625,7 +624,6 @@
     songCurrentSection: document.getElementById('song-current-section'),
     songNextChangeBody: document.getElementById('song-next-change-body'),
     songPrevMeasureBtn: document.getElementById('song-prev-measure-btn'),
-    songPauseBtn: document.getElementById('song-pause-btn'),
     songStopBtn: document.getElementById('song-stop-btn'),
     songNextMeasureBtn: document.getElementById('song-next-measure-btn'),
     songJumpInput: document.getElementById('song-jump-input'),
@@ -773,12 +771,15 @@
     if (!engine.isRunning) return;
     engine.stop(true);
     if (state.normalPlayer.status === 'playing' || state.normalPlayer.status === 'countin') {
-      state.normalPlayer.status = 'paused';
+      state.normalPlayer.status = 'ready';
+      state.normalPlayer.measure = 1;
+      state.normalPlayer.beat = 1;
       renderNormalPlayer();
     }
     if (state.songPlayer.status === 'playing' || state.songPlayer.status === 'countin') {
-      state.songPlayer.status = 'paused';
+      state.songPlayer.status = 'ready';
       state.songPlayer.resumeMeasure = state.songPlayer.currentMeasure;
+      state.songPlayer.currentBeat = 1;
       renderSongPlayer();
     }
   }
@@ -833,16 +834,13 @@
   }
 
   function applyStatusBadge(badgeEl, status, extraText = '') {
-    badgeEl.classList.remove('is-playing', 'is-countin', 'is-paused');
+    badgeEl.classList.remove('is-playing', 'is-countin');
     if (status === 'playing') {
       badgeEl.classList.add('is-playing');
       badgeEl.textContent = extraText || 'PLAYING';
     } else if (status === 'countin') {
       badgeEl.classList.add('is-countin');
       badgeEl.textContent = extraText || 'COUNT IN';
-    } else if (status === 'paused') {
-      badgeEl.classList.add('is-paused');
-      badgeEl.textContent = extraText || 'PAUSED';
     } else if (status === 'completed') {
       badgeEl.textContent = extraText || 'FINISHED';
     } else {
@@ -888,8 +886,7 @@
     }
 
     el.normalStartBtn.disabled = isPlaying;
-    el.normalPauseBtn.disabled = !isPlaying;
-    el.normalStopBtn.disabled = p.status === 'ready';
+    el.normalStopBtn.disabled = !isPlaying;
   }
 
   function setNormalBpm(newBpm) {
@@ -947,7 +944,6 @@
   function startNormalMetronome() {
     const p = state.normalPlayer;
     const s = state.normalSettings;
-    const startMeasure = p.status === 'paused' ? p.measure : 1;
 
     p.status = s.countIn > 0 ? 'countin' : 'playing';
     p.countInBeat = s.countIn > 0 ? 1 : 0;
@@ -956,7 +952,7 @@
 
     engine.start({
       countInBeats: s.countIn,
-      startMeasure,
+      startMeasure: 1,
       endMeasure: null,
       getSound: () => state.normalSettings.sound,
       getCountInSound: () => state.normalSettings.countInSound,
@@ -985,12 +981,6 @@
         renderNormalPlayer();
       },
     });
-  }
-
-  function pauseNormalMetronome() {
-    engine.stop(true);
-    state.normalPlayer.status = 'paused';
-    renderNormalPlayer();
   }
 
   function stopNormalMetronome() {
@@ -1213,7 +1203,6 @@
     });
 
     el.songStartBtn.disabled = isPlaying;
-    el.songPauseBtn.disabled = !isPlaying;
     el.songStopBtn.disabled = p.status === 'ready' && p.resumeMeasure === 1;
   }
 
@@ -1269,13 +1258,6 @@
     });
   }
 
-  function pauseSongPlayback() {
-    engine.stop(true);
-    state.songPlayer.status = 'paused';
-    state.songPlayer.resumeMeasure = state.songPlayer.currentMeasure;
-    renderSongPlayer();
-  }
-
   function stopSongPlayback() {
     engine.stop(true);
     state.songPlayer.status = 'ready';
@@ -1298,7 +1280,7 @@
     state.songPlayer.resumeMeasure = nextMeasure;
     state.songPlayer.currentMeasure = nextMeasure;
     state.songPlayer.currentBeat = 1;
-    state.songPlayer.status = wasPlaying || nextMeasure > 1 ? 'paused' : 'ready';
+    state.songPlayer.status = 'ready';
     renderSongPlayer();
   }
 
@@ -1615,7 +1597,6 @@
     });
     el.normalAccentBtn.addEventListener('click', toggleAccentEnabled);
     el.normalStartBtn.addEventListener('click', startNormalMetronome);
-    el.normalPauseBtn.addEventListener('click', pauseNormalMetronome);
     el.normalStopBtn.addEventListener('click', stopNormalMetronome);
 
     // Song list
@@ -1639,7 +1620,6 @@
       }
     });
     el.songStartBtn.addEventListener('click', startSongPlayback);
-    el.songPauseBtn.addEventListener('click', pauseSongPlayback);
     el.songStopBtn.addEventListener('click', stopSongPlayback);
     el.songPrevMeasureBtn.addEventListener('click', () => {
       jumpSongToMeasure(state.songPlayer.resumeMeasure - 1);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'live-metronome-v2';
+const CACHE_NAME = 'metronome-neo-v1';
 const ASSETS = [
   './',
   './index.html',

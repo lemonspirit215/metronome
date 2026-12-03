@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Metronome">
-  <title>Live Metronome</title>
+  <meta name="apple-mobile-web-app-title" content="Metronome Neo">
+  <title>Metronome Neo</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -18,7 +18,7 @@
     <header class="app-header">
       <div class="app-brand">
         <span class="brand-dot" aria-hidden="true"></span>
-        <h1>Live Metronome</h1>
+        <h1>Metronome Neo</h1>
       </div>
       <nav class="mode-nav" aria-label="モード切替">
         <button type="button" class="nav-tab is-active" data-screen="normal">通常モード</button>
@@ -101,7 +101,7 @@
           <div class="setting-row">
             <label for="normal-countin-sound">カウントイン音</label>
             <select id="normal-countin-sound">
-              <option value="stick" selected>ドラムスティック（iReal風）</option>
+              <option value="stick" selected>ドラムスティック</option>
               <option value="hihat">ハイハット</option>
               <option value="beep">高音ビープ</option>
               <option value="same">メイン音色と同じ</option>
@@ -114,9 +114,8 @@
           </div>
         </div>
 
-        <div class="transport-bar">
+        <div class="transport-bar sticky-transport">
           <button type="button" id="normal-start-btn" class="btn btn-primary btn-lg">Start</button>
-          <button type="button" id="normal-pause-btn" class="btn btn-secondary btn-lg" disabled>一時停止</button>
           <button type="button" id="normal-stop-btn" class="btn btn-danger btn-lg" disabled>Stop</button>
         </div>
       </section>
@@ -195,8 +194,6 @@
         <div class="card controls-card">
           <div class="step-controls">
             <button type="button" id="song-prev-measure-btn" class="btn btn-secondary">-1</button>
-            <button type="button" id="song-pause-btn" class="btn btn-secondary" disabled>一時停止</button>
-            <button type="button" id="song-stop-btn" class="btn btn-danger">Stop</button>
             <button type="button" id="song-next-measure-btn" class="btn btn-secondary">+1</button>
           </div>
 
@@ -220,7 +217,7 @@
           <div class="setting-row compact-setting">
             <label for="song-countin-sound">カウントイン音</label>
             <select id="song-countin-sound">
-              <option value="stick" selected>ドラムスティック（iReal風）</option>
+              <option value="stick" selected>ドラムスティック</option>
               <option value="hihat">ハイハット</option>
               <option value="beep">高音ビープ</option>
               <option value="same">メイン音色と同じ</option>
@@ -233,8 +230,9 @@
           </div>
         </div>
 
-        <div class="transport-bar single-primary">
+        <div class="transport-bar sticky-transport">
           <button type="button" id="song-start-btn" class="btn btn-primary btn-lg">Start</button>
+          <button type="button" id="song-stop-btn" class="btn btn-danger btn-lg" disabled>Stop</button>
         </div>
       </section>
 

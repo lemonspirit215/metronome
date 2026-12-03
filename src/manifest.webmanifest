@@ -1,6 +1,6 @@
 {
-  "name": "Live Metronome",
-  "short_name": "Metronome",
+  "name": "Metronome Neo",
+  "short_name": "Metronome Neo",
   "description": "ステージ・練習向けの進行対応メトロノームアプリ",
   "start_url": "./",
   "scope": "./",
