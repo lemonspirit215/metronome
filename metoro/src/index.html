@@ -3,8 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Metronome">
   <title>Live Metronome</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -45,6 +51,10 @@
             >
             <button type="button" class="btn btn-secondary btn-sm" data-bpm-delta="1">+1</button>
             <button type="button" class="btn btn-secondary btn-sm" data-bpm-delta="5">+5</button>
+          </div>
+
+          <div class="tap-row">
+            <button type="button" id="normal-tap-btn" class="btn btn-secondary tap-btn">Tap Tempo</button>
           </div>
 
           <div class="beat-panel">
@@ -97,6 +107,11 @@
               <option value="same">メイン音色と同じ</option>
             </select>
           </div>
+
+          <div class="setting-row">
+            <label for="normal-accent-btn">拍頭アクセント</label>
+            <button type="button" id="normal-accent-btn" class="btn toggle-pill is-on" aria-pressed="true">ON</button>
+          </div>
         </div>
 
         <div class="transport-bar">
@@ -116,6 +131,8 @@
             <input type="file" id="import-json-input" accept=".json,application/json" hidden>
           </div>
         </div>
+
+        <div id="cloud-sync-status" class="sync-status is-local">ローカル保存モード</div>
 
         <div id="song-list-feedback" class="feedback-banner" hidden></div>
 
@@ -209,6 +226,11 @@
               <option value="same">メイン音色と同じ</option>
             </select>
           </div>
+
+          <div class="setting-row compact-setting">
+            <label for="song-accent-btn">拍頭アクセント</label>
+            <button type="button" id="song-accent-btn" class="btn toggle-pill is-on" aria-pressed="true">ON</button>
+          </div>
         </div>
 
         <div class="transport-bar single-primary">
@@ -272,5 +294,6 @@
   </div>
 
   <script src="app.js"></script>
+  <script type="module" src="firebase-sync.js"></script>
 </body>
 </html>

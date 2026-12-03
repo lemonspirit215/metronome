@@ -16,6 +16,7 @@
     sound: 'woodblock',
     countInSound: 'stick',
     countIn: 4,
+    accentEnabled: true,
   };
 
   const DEFAULT_SONGS = [
@@ -111,6 +112,17 @@
       countIn,
       endMeasure,
       events,
+      createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
+    };
+  }
+
+  function toExportSong(song) {
+    return {
+      id: song.id,
+      title: song.title,
+      countIn: song.countIn,
+      endMeasure: song.endMeasure,
+      events: song.events,
     };
   }
 
@@ -204,6 +216,7 @@
       this.timerId = window.setInterval(() => this.scheduler(), this.lookaheadMs);
       this.scheduler();
       this.scheduleUiLoop();
+      wakeLock.request();
     }
 
     stop(silent = false) {
@@ -219,6 +232,7 @@
       this.isRunning = false;
       this.uiQueue = [];
       this.hasReachedEnd = false;
+      wakeLock.release();
       if (!silent && wasRunning && this.config && typeof this.config.onStop === 'function') {
         this.config.onStop();
       }
@@ -238,12 +252,13 @@
     scheduleCurrentStep() {
       const cfg = this.config;
       const sound = typeof cfg.getSound === 'function' ? cfg.getSound() : 'woodblock';
+      const accentEnabled = typeof cfg.isAccentEnabled === 'function' ? cfg.isAccentEnabled() : true;
 
       if (this.phase === 'countin') {
         const countInTotal = Math.max(0, Number.parseInt(cfg.countInBeats, 10) || 0);
         const startInfo = cfg.getMeasureInfo(this.measure);
         const { beats: beatsPerMeasure } = parseTimeSignature(startInfo.timeSignature);
-        const isAccent = (this.countInBeat - 1) % beatsPerMeasure === 0;
+        const isAccent = accentEnabled && (this.countInBeat - 1) % beatsPerMeasure === 0;
         const countInSetting =
           typeof cfg.getCountInSound === 'function' ? cfg.getCountInSound() : 'stick';
         const effectiveSound = countInSetting === 'same' ? sound : countInSetting;
@@ -274,7 +289,7 @@
 
       const info = cfg.getMeasureInfo(this.measure);
       const { beats: beatsPerMeasure } = parseTimeSignature(info.timeSignature);
-      const isAccent = this.beat === 1;
+      const isAccent = accentEnabled && this.beat === 1;
 
       this.playSound(this.nextNoteTime, sound, isAccent);
       this.uiQueue.push({
@@ -520,6 +535,41 @@
     editEvents: [],
   };
 
+  const wakeLock = {
+    sentinel: null,
+    async request() {
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.wakeLock ||
+        typeof navigator.wakeLock.request !== 'function'
+      ) {
+        return;
+      }
+      if (this.sentinel) return;
+      try {
+        const sentinel = await navigator.wakeLock.request('screen');
+        if (!engine.isRunning) {
+          sentinel.release().catch(() => {});
+          return;
+        }
+        this.sentinel = sentinel;
+        sentinel.addEventListener('release', () => {
+          if (this.sentinel === sentinel) {
+            this.sentinel = null;
+          }
+        });
+      } catch (_) {
+        // Ignore Wake Lock errors (e.g., low battery mode or unsupported context)
+      }
+    },
+    release() {
+      if (!this.sentinel) return;
+      const current = this.sentinel;
+      this.sentinel = null;
+      current.release().catch(() => {});
+    },
+  };
+
   const engine = new MetronomeEngine();
 
   const el = {
@@ -538,12 +588,14 @@
     normalHeroUnit: document.getElementById('normal-hero-unit'),
     normalBpmSlider: document.getElementById('normal-bpm-slider'),
     normalBpmDeltaBtns: document.querySelectorAll('[data-bpm-delta]'),
+    normalTapBtn: document.getElementById('normal-tap-btn'),
     normalBeatDots: document.getElementById('normal-beat-dots'),
     normalBeatText: document.getElementById('normal-beat-text'),
     normalTimeSignature: document.getElementById('normal-time-signature'),
     normalCountIn: document.getElementById('normal-count-in'),
     normalSound: document.getElementById('normal-sound'),
     normalCountInSound: document.getElementById('normal-countin-sound'),
+    normalAccentBtn: document.getElementById('normal-accent-btn'),
     normalStartBtn: document.getElementById('normal-start-btn'),
     normalPauseBtn: document.getElementById('normal-pause-btn'),
     normalStopBtn: document.getElementById('normal-stop-btn'),
@@ -553,6 +605,7 @@
     importJsonBtn: document.getElementById('import-json-btn'),
     exportSetlistBtn: document.getElementById('export-setlist-btn'),
     importJsonInput: document.getElementById('import-json-input'),
+    cloudSyncStatus: document.getElementById('cloud-sync-status'),
     songListFeedback: document.getElementById('song-list-feedback'),
     songListContainer: document.getElementById('song-list-container'),
 
@@ -580,6 +633,7 @@
     songSectionChips: document.getElementById('song-section-chips'),
     songSound: document.getElementById('song-sound'),
     songCountInSound: document.getElementById('song-countin-sound'),
+    songAccentBtn: document.getElementById('song-accent-btn'),
     songStartBtn: document.getElementById('song-start-btn'),
 
     // Song edit
@@ -607,6 +661,7 @@
           sound: SOUND_TYPES.includes(parsed.sound) ? parsed.sound : 'woodblock',
           countInSound: COUNTIN_SOUND_TYPES.includes(parsed.countInSound) ? parsed.countInSound : 'stick',
           countIn: Number.isFinite(rawCountIn) ? clamp(rawCountIn, 0, 32) : 4,
+          accentEnabled: parsed.accentEnabled !== false,
         };
       }
     } catch (_) {
@@ -619,6 +674,51 @@
       localStorage.setItem(STORAGE_KEYS.normalSettings, JSON.stringify(state.normalSettings));
     } catch (_) {
       // Ignore storage quota errors
+    }
+  }
+
+  function renderSyncStatus(statusState, message) {
+    if (!el.cloudSyncStatus) return;
+    el.cloudSyncStatus.classList.remove('is-connecting', 'is-synced', 'is-offline', 'is-error', 'is-local');
+    el.cloudSyncStatus.classList.add('is-' + statusState);
+    el.cloudSyncStatus.textContent = message;
+  }
+
+  function connectCloudSync() {
+    const startWithApi = (api) => {
+      if (!api || typeof api.startListening !== 'function') return;
+      api.startListening({
+        getSeedSongs: () => state.songs,
+        onSongs: (remoteSongs) => {
+          state.songs = remoteSongs.map(normalizeSong);
+          saveSongs();
+          if (state.activeScreen === 'song-list') {
+            renderSongList();
+          } else if (state.activeScreen === 'player-song') {
+            if (getSelectedSong()) {
+              renderSongPlayer();
+            } else if (!engine.isRunning) {
+              showScreen('song-list');
+            }
+          }
+        },
+        onStatus: (statusState, message) => {
+          renderSyncStatus(statusState, message);
+        },
+      });
+    };
+
+    if (!window.location.protocol.startsWith('http')) {
+      renderSyncStatus('local', 'ローカル保存モード（HTTP配信時にクラウド同期有効）');
+      return;
+    }
+
+    window.MetoroAppCloudBridge = {
+      onReady: (api) => startWithApi(api),
+    };
+
+    if (window.MetoroCloudSync) {
+      startWithApi(window.MetoroCloudSync);
     }
   }
 
@@ -710,19 +810,26 @@
     }
   }
 
-  function renderBeatDots(container, totalBeats, activeBeat, isActivePlayback) {
+  function renderBeatDots(container, totalBeats, activeBeat, isActivePlayback, accentEnabled = true) {
     const count = clamp(totalBeats, 1, 16);
     if (container.childElementCount !== count) {
       container.innerHTML = '';
       for (let i = 1; i <= count; i += 1) {
         const dot = document.createElement('span');
-        dot.className = 'beat-dot' + (i === 1 ? ' is-accent' : '');
+        dot.className = 'beat-dot';
         container.appendChild(dot);
       }
     }
     Array.from(container.children).forEach((dot, idx) => {
+      dot.classList.toggle('is-accent', accentEnabled && idx === 0);
       dot.classList.toggle('is-active', isActivePlayback && idx + 1 === activeBeat);
     });
+  }
+
+  function renderAccentToggle(btnEl, enabled) {
+    btnEl.classList.toggle('is-on', enabled);
+    btnEl.textContent = enabled ? 'ON' : 'OFF';
+    btnEl.setAttribute('aria-pressed', String(enabled));
   }
 
   function applyStatusBadge(badgeEl, status, extraText = '') {
@@ -754,6 +861,7 @@
     el.normalCountIn.value = String(s.countIn);
     el.normalSound.value = s.sound;
     el.normalCountInSound.value = s.countInSound;
+    renderAccentToggle(el.normalAccentBtn, s.accentEnabled);
 
     el.normalHeroCard.classList.toggle('is-countin-phase', p.status === 'countin');
     el.normalHeroCard.classList.toggle('is-playing-phase', p.status === 'playing');
@@ -762,14 +870,20 @@
       el.normalBpmValue.textContent = String(p.countInBeat);
       el.normalHeroUnit.textContent = `COUNT IN (${s.bpm} BPM)`;
       applyStatusBadge(el.normalStatusBadge, 'countin', `COUNT IN (${p.countInBeat}/${p.countInTotal})`);
-      renderBeatDots(el.normalBeatDots, Math.min(p.countInTotal, 16), ((p.countInBeat - 1) % 16) + 1, true);
+      renderBeatDots(
+        el.normalBeatDots,
+        Math.min(p.countInTotal, 16),
+        ((p.countInBeat - 1) % 16) + 1,
+        true,
+        s.accentEnabled
+      );
       el.normalBeatText.textContent = `カウントアップ: ${p.countInBeat} / ${p.countInTotal}`;
     } else {
       el.normalBpmValue.textContent = String(s.bpm);
       el.normalHeroUnit.textContent = 'BPM';
       applyStatusBadge(el.normalStatusBadge, p.status);
       const displayBeat = clamp(p.beat, 1, beats);
-      renderBeatDots(el.normalBeatDots, beats, displayBeat, p.status === 'playing');
+      renderBeatDots(el.normalBeatDots, beats, displayBeat, p.status === 'playing', s.accentEnabled);
       el.normalBeatText.textContent = `${displayBeat} / ${beats}`;
     }
 
@@ -782,6 +896,52 @@
     state.normalSettings.bpm = clamp(Math.round(newBpm), 30, 260);
     saveNormalSettings();
     renderNormalPlayer();
+  }
+
+  let tapTimes = [];
+  let tapResetTimerId = null;
+  let tapPulseTimerId = null;
+
+  function handleTapTempo() {
+    const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2000) {
+      tapTimes = [];
+    }
+    tapTimes.push(now);
+    if (tapTimes.length > 8) {
+      tapTimes.shift();
+    }
+
+    if (tapTimes.length >= 2) {
+      let totalInterval = 0;
+      for (let i = 1; i < tapTimes.length; i += 1) {
+        totalInterval += tapTimes[i] - tapTimes[i - 1];
+      }
+      const avgInterval = totalInterval / (tapTimes.length - 1);
+      if (avgInterval > 0) {
+        setNormalBpm(60000 / avgInterval);
+      }
+    }
+
+    el.normalTapBtn.classList.add('is-tapped');
+    window.clearTimeout(tapPulseTimerId);
+    tapPulseTimerId = window.setTimeout(() => {
+      el.normalTapBtn.classList.remove('is-tapped');
+    }, 120);
+
+    window.clearTimeout(tapResetTimerId);
+    tapResetTimerId = window.setTimeout(() => {
+      tapTimes = [];
+    }, 2000);
+  }
+
+  function toggleAccentEnabled() {
+    state.normalSettings.accentEnabled = !state.normalSettings.accentEnabled;
+    saveNormalSettings();
+    renderNormalPlayer();
+    if (state.activeScreen === 'player-song') {
+      renderSongPlayer();
+    }
   }
 
   function startNormalMetronome() {
@@ -800,6 +960,7 @@
       endMeasure: null,
       getSound: () => state.normalSettings.sound,
       getCountInSound: () => state.normalSettings.countInSound,
+      isAccentEnabled: () => state.normalSettings.accentEnabled,
       getMeasureInfo: () => ({
         bpm: state.normalSettings.bpm,
         timeSignature: state.normalSettings.timeSignature,
@@ -915,7 +1076,7 @@
       exportBtn.textContent = 'JSON出力';
       exportBtn.addEventListener('click', () => {
         const safeName = song.title.toLowerCase().replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || song.id;
-        downloadJsonFile(`${safeName}.json`, song);
+        downloadJsonFile(`${safeName}.json`, toExportSong(song));
       });
 
       const deleteBtn = document.createElement('button');
@@ -927,6 +1088,11 @@
         state.songs = state.songs.filter((s) => s.id !== song.id);
         saveSongs();
         renderSongList();
+        if (window.MetoroCloudSync && typeof window.MetoroCloudSync.deleteSong === 'function') {
+          window.MetoroCloudSync.deleteSong(song.id).catch(() => {
+            showListFeedback('クラウドからの削除に失敗しました（権限・通信状況を確認してください）', true);
+          });
+        }
       });
 
       actions.appendChild(editBtn);
@@ -979,6 +1145,7 @@
     }
     el.songSound.value = state.normalSettings.sound;
     el.songCountInSound.value = state.normalSettings.countInSound;
+    renderAccentToggle(el.songAccentBtn, state.normalSettings.accentEnabled);
 
     el.songHeroCard.classList.toggle('is-countin-phase', p.status === 'countin');
     el.songHeroCard.classList.toggle('is-playing-phase', p.status === 'playing');
@@ -988,7 +1155,13 @@
       el.songMeasureUnit.textContent = 'COUNT IN';
       el.songEndMeasureLabel.textContent = `→ ${p.currentMeasure}小節から開始`;
       applyStatusBadge(el.songStatusBadge, 'countin', `COUNT IN (${p.countInBeat}/${p.countInTotal})`);
-      renderBeatDots(el.songBeatDots, Math.min(p.countInTotal, 16), ((p.countInBeat - 1) % 16) + 1, true);
+      renderBeatDots(
+        el.songBeatDots,
+        Math.min(p.countInTotal, 16),
+        ((p.countInBeat - 1) % 16) + 1,
+        true,
+        state.normalSettings.accentEnabled
+      );
       el.songBeatText.textContent = `カウントアップ: ${p.countInBeat} / ${p.countInTotal}`;
     } else {
       el.songMeasureValue.textContent = String(displayMeasure);
@@ -996,7 +1169,13 @@
       el.songEndMeasureLabel.textContent = `/ ${song.endMeasure}`;
       applyStatusBadge(el.songStatusBadge, p.status);
       const displayBeat = isPlaying ? clamp(p.currentBeat, 1, beats) : 1;
-      renderBeatDots(el.songBeatDots, beats, displayBeat, p.status === 'playing');
+      renderBeatDots(
+        el.songBeatDots,
+        beats,
+        displayBeat,
+        p.status === 'playing',
+        state.normalSettings.accentEnabled
+      );
       el.songBeatText.textContent = `${displayBeat} / ${beats}`;
     }
 
@@ -1057,6 +1236,7 @@
       endMeasure: song.endMeasure,
       getSound: () => state.normalSettings.sound,
       getCountInSound: () => state.normalSettings.countInSound,
+      isAccentEnabled: () => state.normalSettings.accentEnabled,
       getMeasureInfo: (measure) => getActiveEventAtMeasure(song, measure),
       onBeat: (ev) => {
         if (ev.phase === 'countin') {
@@ -1303,30 +1483,39 @@
     const maxEvMeasure = cleanedEvents[cleanedEvents.length - 1].measure;
     const normalizedEnd = Math.max(endMeasure, maxEvMeasure);
 
+    let savedSong = null;
     if (state.editingSongId) {
       const idx = state.songs.findIndex((s) => s.id === state.editingSongId);
       if (idx !== -1) {
-        state.songs[idx] = {
+        savedSong = {
           id: state.editingSongId,
           title,
           countIn,
           endMeasure: normalizedEnd,
           events: cleanedEvents,
+          createdAt: state.songs[idx].createdAt || Date.now(),
         };
+        state.songs[idx] = savedSong;
       }
     } else {
-      const newSong = {
+      savedSong = {
         id: generateId(),
         title,
         countIn,
         endMeasure: normalizedEnd,
         events: cleanedEvents,
+        createdAt: Date.now(),
       };
-      state.songs.push(newSong);
-      state.selectedSongId = newSong.id;
+      state.songs.push(savedSong);
+      state.selectedSongId = savedSong.id;
     }
 
     saveSongs();
+    if (savedSong && window.MetoroCloudSync && typeof window.MetoroCloudSync.saveSong === 'function') {
+      window.MetoroCloudSync.saveSong(savedSong).catch(() => {
+        showListFeedback('クラウドへの保存に失敗しました（ローカルには保存済みです）', true);
+      });
+    }
 
     if (state.editReturnScreen === 'player-song' && state.selectedSongId) {
       openSongPlayer(state.selectedSongId);
@@ -1355,21 +1544,30 @@
 
         let added = 0;
         let updated = 0;
+        const importedSongs = [];
         incomingList.forEach((raw) => {
           const song = normalizeSong(raw);
           const existingIdx = state.songs.findIndex((s) => s.id === song.id);
           if (existingIdx !== -1) {
+            song.createdAt = state.songs[existingIdx].createdAt || Date.now();
             state.songs[existingIdx] = song;
             updated += 1;
           } else {
+            song.createdAt = Date.now() + importedSongs.length;
             state.songs.push(song);
             added += 1;
           }
+          importedSongs.push(song);
         });
 
         saveSongs();
         renderSongList();
         showListFeedback(`JSONを読み込みました（追加: ${added}件 / 更新: ${updated}件）`);
+        if (window.MetoroCloudSync && typeof window.MetoroCloudSync.saveMany === 'function') {
+          window.MetoroCloudSync.saveMany(importedSongs).catch(() => {
+            showListFeedback('ローカルへ読込済みですがクラウド同期に失敗しました', true);
+          });
+        }
       } catch (_) {
         showListFeedback('JSONの解析に失敗しました。ファイル形式を確認してください。', true);
       }
@@ -1394,6 +1592,7 @@
     el.normalBpmSlider.addEventListener('input', (e) => {
       setNormalBpm(Number.parseInt(e.target.value, 10));
     });
+    el.normalTapBtn.addEventListener('click', handleTapTempo);
     el.normalTimeSignature.addEventListener('change', (e) => {
       state.normalSettings.timeSignature = e.target.value;
       saveNormalSettings();
@@ -1414,6 +1613,7 @@
       saveNormalSettings();
       renderNormalPlayer();
     });
+    el.normalAccentBtn.addEventListener('click', toggleAccentEnabled);
     el.normalStartBtn.addEventListener('click', startNormalMetronome);
     el.normalPauseBtn.addEventListener('click', pauseNormalMetronome);
     el.normalStopBtn.addEventListener('click', stopNormalMetronome);
@@ -1421,7 +1621,7 @@
     // Song list
     el.addSongBtn.addEventListener('click', () => openSongEdit(null, 'song-list'));
     el.exportSetlistBtn.addEventListener('click', () => {
-      downloadJsonFile('setlist.json', { songs: state.songs });
+      downloadJsonFile('setlist.json', { songs: state.songs.map(toExportSong) });
       showListFeedback('setlist.json を出力しました。');
     });
     el.importJsonBtn.addEventListener('click', () => el.importJsonInput.click());
@@ -1464,6 +1664,7 @@
       state.normalSettings.countInSound = e.target.value;
       saveNormalSettings();
     });
+    el.songAccentBtn.addEventListener('click', toggleAccentEnabled);
 
     // Song edit
     const cancelEdit = () => {
@@ -1477,6 +1678,12 @@
     el.editCancelBottomBtn.addEventListener('click', cancelEdit);
     el.addEventBtn.addEventListener('click', addEditEventRow);
     el.songEditForm.addEventListener('submit', handleSaveSong);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && engine.isRunning) {
+        wakeLock.request();
+      }
+    });
   }
 
   async function init() {
@@ -1485,6 +1692,11 @@
     renderNormalPlayer();
     await loadInitialSongs();
     renderSongList();
+    connectCloudSync();
+
+    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
   }
 
   init();
