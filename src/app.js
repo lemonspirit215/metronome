@@ -154,9 +154,12 @@
   class MetronomeEngine {
     constructor() {
       this.audioCtx = null;
+      this.masterGain = null;
       this.timerId = null;
       this.rafId = null;
+      this.resumeTimerId = null;
       this.isRunning = false;
+      this.runToken = 0;
       this.lookaheadMs = 25;
       this.scheduleAheadTime = 0.1;
 
@@ -166,10 +169,19 @@
       this.beat = 1;
       this.countInBeat = 1;
       this.nextNoteTime = 0;
+      this.startAudioTime = 0;
+      this.startWallTime = 0;
+      this.hasRecoveredStall = false;
       this.hasReachedEnd = false;
       this.completionTime = 0;
       this.uiQueue = [];
       this.noiseBuffer = null;
+    }
+
+    nowMs() {
+      return typeof performance !== 'undefined' && typeof performance.now === 'function'
+        ? performance.now()
+        : Date.now();
     }
 
     ensureNoiseBuffer(ctx) {
@@ -186,19 +198,77 @@
       return buffer;
     }
 
-    ensureAudioContext() {
+    resetAudioContext() {
+      if (this.masterGain) {
+        try {
+          this.masterGain.disconnect();
+        } catch (_) {
+          // Ignore disconnect errors
+        }
+        this.masterGain = null;
+      }
+      if (this.audioCtx) {
+        const oldCtx = this.audioCtx;
+        this.audioCtx = null;
+        this.noiseBuffer = null;
+        if (typeof oldCtx.close === 'function' && oldCtx.state !== 'closed') {
+          oldCtx.close().catch(() => {});
+        }
+      }
+    }
+
+    getDestination() {
+      if (this.masterGain) return this.masterGain;
+      return this.audioCtx ? this.audioCtx.destination : null;
+    }
+
+    prepareAudioContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (this.audioCtx && (this.audioCtx.state === 'closed' || this.audioCtx.state === 'interrupted')) {
+        this.resetAudioContext();
+      }
       if (!this.audioCtx) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
         this.audioCtx = new AudioCtx();
       }
-      if (this.audioCtx.state === 'suspended') {
-        this.audioCtx.resume();
+      if (!this.masterGain && this.audioCtx) {
+        this.masterGain = this.audioCtx.createGain();
+        this.masterGain.connect(this.audioCtx.destination);
       }
+      if (this.audioCtx.state !== 'running' && typeof this.audioCtx.resume === 'function') {
+        try {
+          const res = this.audioCtx.resume();
+          return res && typeof res.then === 'function' ? res.catch(() => {}) : Promise.resolve();
+        } catch (_) {
+          return Promise.resolve();
+        }
+      }
+      return Promise.resolve();
+    }
+
+    startClockLoop(token) {
+      if (!this.isRunning || this.runToken !== token || !this.audioCtx) return;
+
+      if (!this.masterGain) {
+        this.masterGain = this.audioCtx.createGain();
+        this.masterGain.connect(this.audioCtx.destination);
+      }
+      this.masterGain.gain.setValueAtTime(1, this.audioCtx.currentTime);
+      this.startAudioTime = this.audioCtx.currentTime;
+      this.startWallTime = this.nowMs();
+      this.hasRecoveredStall = false;
+      this.nextNoteTime = this.audioCtx.currentTime + 0.04;
+
+      if (this.timerId !== null) {
+        window.clearInterval(this.timerId);
+      }
+      this.timerId = window.setInterval(() => this.scheduler(), this.lookaheadMs);
+      this.scheduler();
+      this.scheduleUiLoop();
     }
 
     start(config) {
       this.stop(true);
-      this.ensureAudioContext();
+      const token = this.runToken;
 
       this.config = config;
       this.isRunning = true;
@@ -211,15 +281,41 @@
       this.beat = 1;
       this.countInBeat = 1;
       this.phase = countInTotal > 0 ? 'countin' : 'play';
-      this.nextNoteTime = this.audioCtx.currentTime + 0.04;
 
-      this.timerId = window.setInterval(() => this.scheduler(), this.lookaheadMs);
-      this.scheduler();
-      this.scheduleUiLoop();
+      const resumePromise = this.prepareAudioContext();
       wakeLock.request();
+
+      if (this.audioCtx && this.audioCtx.state === 'running') {
+        this.startClockLoop(token);
+        return;
+      }
+
+      let started = false;
+      const begin = () => {
+        if (started) return;
+        started = true;
+        if (this.resumeTimerId !== null) {
+          window.clearTimeout(this.resumeTimerId);
+          this.resumeTimerId = null;
+        }
+        if (!this.isRunning || this.runToken !== token) return;
+        if (this.audioCtx && this.audioCtx.state !== 'running') {
+          this.resetAudioContext();
+          this.prepareAudioContext();
+        }
+        this.startClockLoop(token);
+      };
+
+      resumePromise.then(begin, begin);
+      this.resumeTimerId = window.setTimeout(begin, 600);
     }
 
     stop(silent = false) {
+      this.runToken += 1;
+      if (this.resumeTimerId !== null) {
+        window.clearTimeout(this.resumeTimerId);
+        this.resumeTimerId = null;
+      }
       if (this.timerId !== null) {
         window.clearInterval(this.timerId);
         this.timerId = null;
@@ -227,6 +323,14 @@
       if (this.rafId !== null) {
         window.cancelAnimationFrame(this.rafId);
         this.rafId = null;
+      }
+      if (this.masterGain) {
+        try {
+          this.masterGain.disconnect();
+        } catch (_) {
+          // Ignore disconnect errors
+        }
+        this.masterGain = null;
       }
       const wasRunning = this.isRunning;
       this.isRunning = false;
@@ -240,6 +344,30 @@
 
     scheduler() {
       if (!this.isRunning || !this.audioCtx || !this.config) return;
+
+      const elapsedWall = this.nowMs() - this.startWallTime;
+      if (
+        !this.hasRecoveredStall &&
+        elapsedWall > 600 &&
+        this.audioCtx.currentTime <= this.startAudioTime + 0.001
+      ) {
+        this.hasRecoveredStall = true;
+        const savedConfig = this.config;
+        this.resetAudioContext();
+        this.start(savedConfig);
+        return;
+      }
+
+      if (this.audioCtx.state !== 'running') {
+        if (typeof this.audioCtx.resume === 'function') {
+          this.audioCtx.resume().catch(() => {});
+        }
+        return;
+      }
+
+      if (this.nextNoteTime < this.audioCtx.currentTime - 1.0) {
+        this.nextNoteTime = this.audioCtx.currentTime + 0.02;
+      }
 
       while (
         !this.hasReachedEnd &&
@@ -319,27 +447,38 @@
     }
 
     scheduleUiLoop() {
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+
       const tick = () => {
         if (!this.isRunning || !this.audioCtx) return;
 
-        const now = this.audioCtx.currentTime;
-        while (this.uiQueue.length > 0 && this.uiQueue[0].time <= now + 0.015) {
-          const event = this.uiQueue.shift();
-          if (this.config && typeof this.config.onBeat === 'function') {
-            this.config.onBeat(event);
+        let didComplete = false;
+        try {
+          const now = this.audioCtx.currentTime;
+          while (this.uiQueue.length > 0 && this.uiQueue[0].time <= now + 0.015) {
+            const event = this.uiQueue.shift();
+            if (this.config && typeof this.config.onBeat === 'function') {
+              this.config.onBeat(event);
+            }
+          }
+
+          if (this.hasReachedEnd && this.uiQueue.length === 0 && now >= this.completionTime) {
+            const onComplete = this.config && this.config.onComplete;
+            didComplete = true;
+            this.stop(true);
+            if (typeof onComplete === 'function') {
+              onComplete();
+            }
+            return;
+          }
+        } finally {
+          if (!didComplete && this.isRunning && this.audioCtx) {
+            this.rafId = window.requestAnimationFrame(tick);
           }
         }
-
-        if (this.hasReachedEnd && this.uiQueue.length === 0 && now >= this.completionTime) {
-          const onComplete = this.config && this.config.onComplete;
-          this.stop(true);
-          if (typeof onComplete === 'function') {
-            onComplete();
-          }
-          return;
-        }
-
-        this.rafId = window.requestAnimationFrame(tick);
       };
 
       this.rafId = window.requestAnimationFrame(tick);
@@ -378,9 +517,10 @@
       noiseGain.gain.linearRampToValueAtTime(isAccent ? 0.95 : 0.72, time + 0.0015);
       noiseGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.022);
 
+      const dest = this.getDestination();
       noise.connect(bp);
       bp.connect(noiseGain);
-      noiseGain.connect(ctx.destination);
+      noiseGain.connect(dest);
       noise.start(time);
       noise.stop(time + 0.025);
 
@@ -395,7 +535,7 @@
       bodyGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
 
       osc.connect(bodyGain);
-      bodyGain.connect(ctx.destination);
+      bodyGain.connect(dest);
       osc.start(time);
       osc.stop(time + 0.032);
     }
@@ -414,7 +554,7 @@
 
       noise.connect(hp);
       hp.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getDestination());
       noise.start(time);
       noise.stop(time + 0.055);
     }
@@ -430,7 +570,7 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getDestination());
       osc.start(time);
       osc.stop(time + 0.055);
     }
@@ -446,7 +586,7 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.038);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getDestination());
       osc.start(time);
       osc.stop(time + 0.042);
     }
@@ -470,7 +610,7 @@
 
       osc1.connect(gain);
       osc2.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getDestination());
 
       osc1.start(time);
       osc2.start(time);
@@ -501,7 +641,7 @@
       osc1.connect(filter);
       osc2.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getDestination());
 
       osc1.start(time);
       osc2.start(time);
@@ -629,6 +769,7 @@
     songJumpInput: document.getElementById('song-jump-input'),
     songJumpBtn: document.getElementById('song-jump-btn'),
     songSectionChips: document.getElementById('song-section-chips'),
+    songCountIn: document.getElementById('song-count-in'),
     songSound: document.getElementById('song-sound'),
     songCountInSound: document.getElementById('song-countin-sound'),
     songAccentBtn: document.getElementById('song-accent-btn'),
@@ -1111,6 +1252,22 @@
     showScreen('player-song');
   }
 
+  function syncCountInSelect(selectEl, countInValue) {
+    if (!selectEl) return;
+    const normalized = clamp(Number.parseInt(countInValue, 10) || 0, 0, 32);
+    const targetVal = String(normalized);
+    Array.from(selectEl.querySelectorAll('option[data-custom="true"]')).forEach((opt) => opt.remove());
+    const hasMatch = Array.from(selectEl.options).some((opt) => opt.value === targetVal);
+    if (!hasMatch) {
+      const customOpt = document.createElement('option');
+      customOpt.value = targetVal;
+      customOpt.textContent = `${normalized}拍`;
+      customOpt.dataset.custom = 'true';
+      selectEl.appendChild(customOpt);
+    }
+    selectEl.value = targetVal;
+  }
+
   function renderSongPlayer() {
     const song = getSelectedSong();
     if (!song) {
@@ -1133,6 +1290,7 @@
     if (document.activeElement !== el.songJumpInput) {
       el.songJumpInput.value = String(p.resumeMeasure);
     }
+    syncCountInSelect(el.songCountIn, song.countIn);
     el.songSound.value = state.normalSettings.sound;
     el.songCountInSound.value = state.normalSettings.countInSound;
     renderAccentToggle(el.songAccentBtn, state.normalSettings.accentEnabled);
@@ -1412,7 +1570,7 @@
 
     const countIn = Number.parseInt(el.editSongCountIn.value, 10);
     if (!Number.isFinite(countIn) || countIn < 0 || countIn > 32) {
-      showEditError('Count In は 0〜32 の拍数で指定してください。');
+      showEditError('カウントインは 0〜32 の拍数で指定してください。');
       return;
     }
 
@@ -1636,6 +1794,22 @@
         jumpSongToMeasure(el.songJumpInput.value);
       }
     });
+    el.songCountIn.addEventListener('change', (e) => {
+      const song = getSelectedSong();
+      if (!song) return;
+      const nextCountIn = clamp(Number.parseInt(e.target.value, 10) || 0, 0, 32);
+      song.countIn = nextCountIn;
+      if (state.songPlayer.status === 'ready') {
+        state.songPlayer.countInTotal = nextCountIn;
+      }
+      saveSongs();
+      renderSongPlayer();
+      if (window.MetoroCloudSync && typeof window.MetoroCloudSync.saveSong === 'function') {
+        window.MetoroCloudSync.saveSong(song).catch(() => {
+          showListFeedback('クラウドへの保存に失敗しました（ローカルには保存済みです）', true);
+        });
+      }
+    });
     el.songSound.addEventListener('change', (e) => {
       state.normalSettings.sound = e.target.value;
       saveNormalSettings();
@@ -1662,6 +1836,9 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && engine.isRunning) {
         wakeLock.request();
+        if (engine.audioCtx && engine.audioCtx.state !== 'running' && typeof engine.audioCtx.resume === 'function') {
+          engine.audioCtx.resume().catch(() => {});
+        }
       }
     });
   }
